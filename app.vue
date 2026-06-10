@@ -39,7 +39,7 @@ watch(index, (ni) => {
 
 // ---------- Loader : progression simulée, complétée quand la scène est prête. ----------
 const progress = ref(0);
-const loaderDone = ref(false);
+const loaderDone = useState('loader-done', () => false);
 const pv = { v: 0 };
 const syncProgress = () => (progress.value = pv.v);
 

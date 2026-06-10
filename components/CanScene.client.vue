@@ -9,6 +9,7 @@ import { buildCan } from '~/utils/createCan';
 const canvasEl = ref(null);
 const { index, direction, isAnimating } = useFlavorSlider();
 const sceneReady = useState('scene-ready', () => false);
+const loaderDone = useState('loader-done', () => false);
 const hasDragged = useState('has-dragged', () => false);
 
 let renderer;
@@ -128,6 +129,21 @@ async function init() {
   // Décalage pour que la face avant (logo) regarde la caméra au repos.
   const FRONT_OFFSET = 1.72;
   const spin = { v: 0 };
+
+  // Entrée de la canette : hors champ en haut, elle descend en vissant
+  // (2 tours) et vient se poser en douceur — elle flotte, pas de rebond.
+  can.group.position.y = 3.4;
+  spin.v = -Math.PI * 4;
+  watch(
+    loaderDone,
+    (done) => {
+      if (!done) return;
+      const tl = gsap.timeline({ delay: 0.15 });
+      tl.to(spin, { v: 0, duration: 1.7, ease: 'power3.out' }, 0);
+      tl.to(can.group.position, { y: 0, duration: 1.7, ease: 'power3.out' }, 0);
+    },
+    { immediate: true },
+  );
   let userRot = 0;
   let userVel = 0;
   let dragging = false;
@@ -154,6 +170,7 @@ async function init() {
   const particlePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   const raycaster = new THREE.Raycaster();
   let hasPointer = false;
+  let mouseYaw = 0;
   const onGlobalMove = (e) => {
     hasPointer = true;
     mouseNDC.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -203,7 +220,7 @@ async function init() {
     const tl = gsap.timeline({ onComplete: () => (isAnimating.value = false) });
     tl.to(spin, { v: target, duration: 1.3, ease: 'power3.inOut' }, 0);
     tl.to(can.group.position, { y: 0.28, duration: 0.55, ease: 'power2.out' }, 0);
-    tl.to(can.group.position, { y: 0, duration: 0.6, ease: 'bounce.out' }, 0.55);
+    tl.to(can.group.position, { y: 0, duration: 0.75, ease: 'power2.inOut' }, 0.55);
     tl.to(can.labelFadeMat, { opacity: 1, duration: 0.7, ease: 'power2.inOut' }, 0.25);
     tl.add(() => can.commitFade(), 1.0);
     tl.to(rimLight.color, { ...pick(rimColor), duration: 0.9 }, 0.15);
@@ -221,17 +238,16 @@ async function init() {
 
     if (!dragging) {
       userVel *= 0.94;
-      userRot += userVel; // inertie du drag
+      userRot += userVel - dt * 0.18; // inertie du drag + rotation continue (sens de lecture)
     }
     // Balancement doux autour de la face avant.
-    can.group.rotation.y = FRONT_OFFSET + spin.v + userRot + Math.sin(t * 0.5) * 0.05;
+    can.group.rotation.y = FRONT_OFFSET + spin.v + userRot + mouseYaw + Math.sin(t * 0.5) * 0.05;
     if (can.sheenTex) can.sheenTex.offset.x = -t * 0.045; // reflet qui balaye
 
-    // La canette s'incline légèrement vers le curseur + flottement.
+    // La canette tourne légèrement de gauche à droite en suivant le curseur.
     if (hasPointer) {
       const k = Math.min(dt * 4, 1);
-      can.group.rotation.x += (mouseNDC.y * -0.07 - can.group.rotation.x) * k;
-      can.group.rotation.z += (mouseNDC.x * 0.06 - can.group.rotation.z) * k;
+      mouseYaw += (mouseNDC.x * 0.16 - mouseYaw) * k;
     }
     root.position.y = layoutPos.y + Math.sin(t * 0.9) * 0.02;
 
@@ -240,7 +256,7 @@ async function init() {
       raycaster.setFromCamera(mouseNDC, camera);
       raycaster.ray.intersectPlane(particlePlane, mouseWorld);
     }
-    const R = 1.3;
+    const R = 0.65;
     const pos = particleGeo.attributes.position;
     for (let i = 0; i < COUNT; i++) {
       let x = pos.getX(i);
@@ -250,7 +266,7 @@ async function init() {
       const d2 = dx * dx + dy * dy;
       if (d2 < R * R && d2 > 0.0001) {
         const d = Math.sqrt(d2);
-        const f = ((1 - d / R) * 3.4 * dt) / d;
+        const f = ((1 - d / R) * 2.6 * dt) / d;
         velX[i] += dx * f;
         velY[i] += dy * f;
       }
